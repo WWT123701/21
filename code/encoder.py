@@ -16,8 +16,11 @@ encoder.py —— 海明码（SECDED 扩展）编码模块
   数据位位置：其余位置，按原始数据顺序依次填入
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, List
+
+# 支持的数据位上限：11 位数据 → 4 个校验位 → 15 位海明码 + 1 位总校验位
+MAX_DATA_BITS = 11
 
 
 # ---------------- 基础工具函数 ----------------
@@ -70,10 +73,12 @@ def encode(data: str) -> EncodedResult:
     """
     输入二进制数据串（如 "1011"），返回编码后的海明码结果。
 
+    输入宽容：允许数据中夹杂空格、制表符（如 "1 0 1 1"），会先清除空白再编码。
+
     异常：
-      ValueError：输入为空、含非 0/1 字符、数据位超过 11 位。
+      ValueError：输入为空、含非 0/1 字符、数据位超过 MAX_DATA_BITS。
     """
-    bits = data.strip()
+    bits = "".join(data.split())          # 去掉所有空白字符，便于手工输入
 
     if not bits:
         raise ValueError("数据为空，请输入由 0、1 组成的二进制串。")
@@ -81,8 +86,8 @@ def encode(data: str) -> EncodedResult:
         raise ValueError("只能输入字符 0 和 1。")
 
     k = len(bits)
-    if k > 11:
-        raise ValueError("数据位最多 11 位（对应 15 位海明码）。")
+    if k > MAX_DATA_BITS:
+        raise ValueError(f"数据位最多 {MAX_DATA_BITS} 位，当前输入 {k} 位。")
 
     # 1. 计算校验位个数与总长
     r = calc_r(k)
@@ -131,33 +136,53 @@ def encode(data: str) -> EncodedResult:
 def _print_result(result: EncodedResult) -> None:
     """按步骤打印编码过程，方便演示与截图。"""
     line = "=" * 60
+    cell = 4                      # 每格统一宽度，保证位置/内容/标注三行对齐
+
     print(line)
     print(f"【编码】原始数据：{result.data}（共 {result.k} 位）")
     print(f"  校验位个数 r：2^r >= r+k+1 → r={result.r}，海明码总长 n={result.n}")
-    print(f"  校验位位置：{result.parity_positions}")
+    print(f"  校验位位置：第 {'、'.join(str(p) for p in result.parity_positions)} 位")
+    print(f"  数据位位置：第 {'、'.join(str(p) for p in result.data_positions)} 位")
     print()
 
-    print("【分组计算校验位（偶校验）】")
-    for p in result.parity_positions:
+    print("【分组计算校验位（偶校验：组内 1 的个数为偶数）】")
+    for index, p in enumerate(result.parity_positions, 1):
         others = [j for j in result.groups[p] if j != p]
         ones = sum(result.code[j] == "1" for j in others)
-        print(f"  P{p}（第 {p} 位）负责位置：{result.groups[p]}")
-        print(f"      组内其余位 1 的个数 = {ones}，故 P{p} = {result.parity_values[p]}")
+        print(f"  P{index}（第 {p} 位）负责位置：" +
+              "、".join(str(j) for j in result.groups[p]))
+        print(f"      组内其余位 1 的个数 = {ones}（{'奇' if ones % 2 else '偶'}数），"
+              f"故 P{index} = {result.parity_values[p]}")
 
     print()
     ones_all = sum(result.code[j] == "1" for j in range(1, result.n + 1))
     print(f"  总校验位 P0（第 {result.n + 1} 位）= {result.overall}"
-          f"（前 {result.n} 位中 1 的个数 = {ones_all}，补 P0 后为偶数）")
+          f"（前 {result.n} 位中 1 的个数 = {ones_all}，补 P0 后总个数为偶数）")
 
     print(line)
     print("【生成的海明码】")
-    print("  位置 : " + " ".join(f"{p:2d}" for p in range(1, result.n + 1))
-          + f" {result.n + 1}")
-    print("  内容 : " + " ".join(f"{result.code[p]:2s}" for p in range(1, result.n + 1))
-          + f" {result.overall:2s}")
-    labels = ["P" if is_power_of_two(p) else "D"
-              for p in range(1, result.n + 1)]
-    print("  标注 : " + " ".join(f"{x:2s}" for x in labels) + " P0")
+
+    # 三行对齐：位置行 / 内容行 / 标注行
+    pos_row = "".join(f"{p:>{cell}}" for p in range(1, result.n + 1))
+    val_row = "".join(f"{result.code[p]:>{cell}}" for p in range(1, result.n + 1))
+    lbl_row = ""
+    p_index = d_index = 0
+    for p in range(1, result.n + 1):
+        if is_power_of_two(p):
+            p_index += 1
+            lbl_row += f"{'P' + str(p_index):>{cell}}"
+        else:
+            d_index += 1
+            lbl_row += f"{'D' + str(d_index):>{cell}}"
+
+    # 最后一格是总校验位 P0
+    pos_row += f"{result.n + 1:>{cell}}"
+    val_row += f"{result.overall:>{cell}}"
+    lbl_row += f"{'P0':>{cell}}"
+
+    print("  位置 :" + pos_row)
+    print("  内容 :" + val_row)
+    print("  标注 :" + lbl_row)
     print()
     print(f"  完整码字（含 P0）：{''.join(result.full_codeword())}")
     print()
