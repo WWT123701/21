@@ -146,13 +146,13 @@ def _print_result(result: EncodedResult) -> None:
     print()
 
     print("【分组计算校验位（偶校验：组内 1 的个数为偶数）】")
-    for index, p in enumerate(result.parity_positions, 1):
+    for p in result.parity_positions:
         others = [j for j in result.groups[p] if j != p]
         ones = sum(result.code[j] == "1" for j in others)
-        print(f"  P{index}（第 {p} 位）负责位置：" +
+        print(f"  p{p}（第 {p} 位）负责位置：" +
               "、".join(str(j) for j in result.groups[p]))
         print(f"      组内其余位 1 的个数 = {ones}（{'奇' if ones % 2 else '偶'}数），"
-              f"故 P{index} = {result.parity_values[p]}")
+              f"故 p{p} = {result.parity_values[p]}")
 
     print()
     ones_all = sum(result.code[j] == "1" for j in range(1, result.n + 1))
@@ -162,18 +162,17 @@ def _print_result(result: EncodedResult) -> None:
     print(line)
     print("【生成的海明码】")
 
-    # 三行对齐：位置行 / 内容行 / 标注行
+    # 三行对齐：位置行 / 内容行 / 标注行（标注采用位置号命名：p1、p2、p4… / d1、d2…）
     pos_row = "".join(f"{p:>{cell}}" for p in range(1, result.n + 1))
     val_row = "".join(f"{result.code[p]:>{cell}}" for p in range(1, result.n + 1))
     lbl_row = ""
-    p_index = d_index = 0
+    d_index = 0
     for p in range(1, result.n + 1):
         if is_power_of_two(p):
-            p_index += 1
-            lbl_row += f"{'P' + str(p_index):>{cell}}"
+            lbl_row += f"{'p' + str(p):>{cell}}"
         else:
             d_index += 1
-            lbl_row += f"{'D' + str(d_index):>{cell}}"
+            lbl_row += f"{'d' + str(d_index):>{cell}}"
 
     # 最后一格是总校验位 P0
     pos_row += f"{result.n + 1:>{cell}}"

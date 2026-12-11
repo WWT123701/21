@@ -1,4 +1,4 @@
-"""海明码编解码与纠错演示器的 Tkinter 界面骨架。"""
+"""海明码编解码与纠错演示器的 Tkinter 界面。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,11 @@ import math
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
+
+# 算法层（B、C）与分步播放器（D）：界面只负责展示与交互，不自己实现算法。
+from decoder import decode
+from encoder import encode
+from player import StepPlayer
 
 # 窗口与字体配置
 WINDOW_TITLE = "海明码编解码与纠错演示器"
@@ -38,6 +43,8 @@ class HammingApp:
     HIGHLIGHT_BORDER_WIDTH = 3
     COLOR_PARITY_CELL = "#06b6d4"       # 校验位：青色
     COLOR_DATA_CELL = "#2563eb"         # 数据位：蓝色
+    COLOR_P0_CELL = "#7c3aed"           # 总校验位 P0：紫色
+    COLOR_ERROR_BORDER = "#dc2626"      # 被注入错误的位：红色边框
     COLOR_CELL_TEXT = "#ffffff"         # 方块内文字：白色
     COLOR_HIGHLIGHT = "#dc2626"         # 高亮边框与指示三角：红色
     COLOR_POSITION_LABEL = "#475569"    # 上方位置号
@@ -69,19 +76,30 @@ class HammingApp:
         """初始化窗口、字体、ttk 样式以及全部界面组件。"""
         self.root = master if master is not None else tk.Tk()
         self.font_family = self._resolve_font_family()
-        self._last_codeword: tuple[list[int], set[int], int | None] | None = None
+        self._last_codeword: dict | None = None
 
-        # 运行期状态：原始码字、校验位下标、单步位置与自动播放定时器。
-        self._codeword: list[int] = []
+        # 运行期状态：编码结果、发送码字、接收码字（可能被注入错误）、
+        # 校验位下标、总校验位下标、注入错误的位置集合与最近一次译码结果。
+        self._encoded = None
+        self._sent: list[int] = []
+        self._received: list[int] = []
         self._parity_idx: set[int] = set()
-        self._step_index: int | None = None
-        self._auto_job: str | None = None
-        self._auto_playing = False
+        self._p0_idx: int | None = None
+        self._error_idx: set[int] = set()
+        self._decode_result: dict | None = None
 
         self._configure_window()
         self._configure_fonts()
         self._configure_styles()
         self._build_layout()
+
+        # 分步演示播放器（D 的模块）：用 root.after 驱动，不使用线程。
+        self._player = StepPlayer(
+            self.root,
+            self._on_player_step,
+            interval_ms=self.AUTO_STEP_MS,
+            on_state=self._on_player_state,
+        )
         self.input_entry.focus_set()
 
     def _resolve_font_family(self) -> str:
@@ -646,6 +664,8 @@ class HammingApp:
         )
         self.channel_canvas.grid(row=0, column=0, sticky="nsew")
         self.channel_canvas.bind("<Configure>", self._on_canvas_configure)
+        # 点击码位可注入 / 取消错误，模拟传输过程中的比特翻转。
+        self.channel_canvas.bind("<Button-1>", self._on_canvas_click)
 
         self.channel_scrollbar = ttk.Scrollbar(
             canvas_frame,
@@ -659,7 +679,7 @@ class HammingApp:
 
         self.channel_hint = ttk.Label(
             panel,
-            text="提示：在此区域注入错误",
+            text="提示：点击码位可注入或取消错误",
             style="Hint.TLabel",
         )
         self.channel_hint.grid(row=2, column=0, sticky="w", pady=(8, 0))
@@ -808,6 +828,12 @@ class HammingApp:
             style="Primary.TButton",
             command=self.on_auto_play,
         )
+        self.check_button = ttk.Button(
+            actions,
+            text="校验纠错",
+            style="Primary.TButton",
+            command=self.on_check,
+        )
         self.reset_button = ttk.Button(
             actions,
             text="重置",
@@ -815,7 +841,12 @@ class HammingApp:
             command=self.on_reset,
         )
 
-        buttons = (self.step_button, self.auto_button, self.reset_button)
+        buttons = (
+            self.step_button,
+            self.auto_button,
+            self.check_button,
+            self.reset_button,
+        )
         for column, button in enumerate(buttons):
             button.grid(
                 row=0,
@@ -850,38 +881,20 @@ class HammingApp:
             return 15, 11
         return None
 
-    def _encode_hamming(
+    def _role_for_index(
         self,
-        data_bits: list[int],
-        total_bits: int,
-    ) -> tuple[list[int], set[int]]:
-        """使用偶校验生成海明码，返回码字和校验位零基下标集合。"""
-        # 1、2、4、8……位置为校验位，其余位置依次填入数据位。
-        parity_positions: list[int] = []
-        position = 1
-        while position <= total_bits:
-            parity_positions.append(position)
-            position <<= 1
-        parity_idx = {position - 1 for position in parity_positions}
+        index: int,
+        parity_idx: set[int],
+        p0_idx: int | None = None,
+    ) -> str:
+        """
+        返回零基下标对应的角色名称。
 
-        codeword = [0] * total_bits
-        data_iter = iter(data_bits)
-        for position in range(1, total_bits + 1):
-            if position not in parity_positions:
-                codeword[position - 1] = next(data_iter)
-
-        # 每个校验位负责覆盖二进制位为 1 的所有位置，使对应分组保持偶数校验。
-        for parity_position in parity_positions:
-            parity = 0
-            for position in range(1, total_bits + 1):
-                if position & parity_position:
-                    parity ^= codeword[position - 1]
-            codeword[parity_position - 1] = parity
-
-        return codeword, parity_idx
-
-    def _role_for_index(self, index: int, parity_idx: set[int]) -> str:
-        """返回零基下标对应的 p/d 角色名称。"""
+        命名与 encoder.py / decoder.py 统一采用“位置号命名”：
+        校验位标 p1、p2、p4、p8…；数据位标 d1、d2…；总校验位标 P0。
+        """
+        if p0_idx is not None and index == p0_idx:
+            return "P0"
         if index in parity_idx:
             return f"p{index + 1}"
         data_number = sum(
@@ -891,40 +904,67 @@ class HammingApp:
         )
         return f"d{data_number}"
 
-    def _highlight_step(self, index: int, source: str) -> None:
-        """高亮指定位并写入单步或自动播放日志。"""
-        self._step_index = index
-        self.draw_codeword(self._codeword, self._parity_idx, index)
-        role = self._role_for_index(index, self._parity_idx)
+    # ---------------- 错误注入与重绘 ----------------
+
+    def _layout_metrics(self) -> tuple[int, int, int]:
+        """返回（内容区宽度, 起始 x, 画布宽度），与 draw_codeword 的布局保持一致。"""
+        canvas = self.channel_canvas
+        canvas_width = canvas.winfo_width()
+        count = len(self._received)
+        total_width = count * self.CELL_SIZE + max(0, count - 1) * self.CELL_GAP
+        content_width = canvas_width
+        if total_width > canvas_width:
+            content_width = total_width + 2 * self.CHANNEL_SIDE_MARGIN
+        start_x = (content_width - total_width) // 2
+        return content_width, start_x, canvas_width
+
+    def _cell_index_at(self, x: int) -> int | None:
+        """把画布上的点击横坐标换算成码位下标；点在空白处返回 None。"""
+        if not self._received:
+            return None
+        canvas_x = self.channel_canvas.canvasx(x)
+        _, start_x, _ = self._layout_metrics()
+        for index in range(len(self._received)):
+            x1 = start_x + index * (self.CELL_SIZE + self.CELL_GAP)
+            if x1 <= canvas_x <= x1 + self.CELL_SIZE:
+                return index
+        return None
+
+    def _on_canvas_click(self, event: tk.Event) -> None:
+        """点击信道区某个码位：翻转该位，模拟传输过程中的比特错误。"""
+        if not self._received:
+            self.append_log("请先输入数据并点击“编码”生成码字。")
+            return
+
+        index = self._cell_index_at(event.x)
+        if index is None:
+            return
+
+        self._player.stop()
+        self._received[index] = 1 - self._received[index]
+        if index in self._error_idx:
+            self._error_idx.discard(index)
+        else:
+            self._error_idx.add(index)
+        self._decode_result = None
+        self._redraw()
+
+        role = self._role_for_index(index, self._parity_idx, self._p0_idx)
+        action = "取消注入" if index not in self._error_idx else "注入错误"
         self.append_log(
-            f"{source}：第 {index + 1} 位（{role}）= {self._codeword[index]}"
+            f"{action}：第 {index + 1} 位（{role}）→ "
+            f"接收码字 {''.join(str(bit) for bit in self._received)}"
         )
 
-    def _stop_auto_play(self) -> None:
-        """停止自动播放计时器，并把按钮文字恢复为“自动播放”。"""
-        if self._auto_job is not None:
-            try:
-                self.root.after_cancel(self._auto_job)
-            except tk.TclError:
-                pass
-            self._auto_job = None
-        self._auto_playing = False
-        self.auto_button.configure(text="自动播放")
-
-    def _auto_step(self) -> None:
-        """自动播放定时回调：高亮下一位，到末尾后自动停止。"""
-        self._auto_job = None
-        if not self._auto_playing or not self._codeword:
-            return
-
-        next_index = 0 if self._step_index is None else self._step_index + 1
-        if next_index >= len(self._codeword):
-            self._stop_auto_play()
-            self.append_log("自动播放结束。")
-            return
-
-        self._highlight_step(next_index, "自动")
-        self._auto_job = self.root.after(self.AUTO_STEP_MS, self._auto_step)
+    def _redraw(self, highlight_idx: int | None = None) -> None:
+        """按当前运行状态重绘信道区。"""
+        self.draw_codeword(
+            self._received,
+            self._parity_idx,
+            highlight_idx,
+            self._error_idx,
+            self._p0_idx,
+        )
 
     def _draw_channel_decorations(
         self,
@@ -1012,7 +1052,7 @@ class HammingApp:
         self.channel_scrollbar.grid_remove()
         canvas.configure(scrollregion=(0, 0, width, height))
         canvas.xview_moveto(0)
-        self.channel_hint.configure(text="提示：在此区域注入错误")
+        self.channel_hint.configure(text="提示：点击码位可注入或取消错误")
         self._draw_channel_decorations(canvas, width)
 
         center_x = width // 2
@@ -1078,29 +1118,50 @@ class HammingApp:
 
     def _on_canvas_configure(self, _event: tk.Event) -> None:
         """在 Canvas 尺寸变化后重新绘制占位图或当前码字。"""
-        if self._last_codeword is None:
+        if not self._received:
             self._draw_channel_placeholder()
             return
-        bits, parity_idx, highlight_idx = self._last_codeword
-        self.draw_codeword(bits, parity_idx, highlight_idx)
+        highlight_idx = (
+            self._last_codeword.get("highlight_idx")
+            if self._last_codeword
+            else None
+        )
+        self.draw_codeword(
+            self._received,
+            self._parity_idx,
+            highlight_idx,
+            self._error_idx,
+            self._p0_idx,
+        )
 
     def draw_codeword(
         self,
         bits: list[int],
         parity_idx: set[int],
-        highlight_idx: int | None,
+        highlight_idx: int | None = None,
+        error_idx: set[int] | None = None,
+        p0_idx: int | None = None,
     ) -> None:
         """在信道 Canvas 上绘制一行码字方块。
 
         参数:
-            bits: 按位序排列的码字列表，支持 7 位或 15 位等任意长度。
+            bits: 按位序排列的码字列表（含总校验位 P0），支持 8 位或 16 位等任意长度。
             parity_idx: 校验位在 bits 中的零基下标集合。
-            highlight_idx: 需要突出显示的零基下标；None 表示不高亮。
+            highlight_idx: 当前步骤需要突出显示的零基下标；None 表示不高亮。
+            error_idx: 被注入错误的零基下标集合，用红色边框标出。
+            p0_idx: 总校验位 P0 在 bits 中的零基下标；None 表示没有 P0。
         """
         canvas = self.channel_canvas
+        error_idx = error_idx or set()
 
         # 保存最近一次绘制参数，便于窗口尺寸变化后重新居中绘制。
-        self._last_codeword = (list(bits), set(parity_idx), highlight_idx)
+        self._last_codeword = {
+            "bits": list(bits),
+            "parity_idx": set(parity_idx),
+            "highlight_idx": highlight_idx,
+            "error_idx": set(error_idx),
+            "p0_idx": p0_idx,
+        }
 
         # 每次重绘前清空 Canvas，避免新旧码字重叠。
         canvas.delete("all")
@@ -1117,7 +1178,7 @@ class HammingApp:
         # 没有码字时绘制空状态，并恢复为非滚动视图。
         if not bits:
             self.channel_scrollbar.grid_remove()
-            self.channel_hint.configure(text="提示：在此区域注入错误")
+            self.channel_hint.configure(text="提示：点击码位可注入或取消错误")
             canvas.configure(scrollregion=(0, 0, canvas_width, canvas_height))
             canvas.xview_moveto(0)
             self._draw_channel_decorations(canvas, canvas_width)
@@ -1147,7 +1208,7 @@ class HammingApp:
             )
         else:
             self.channel_scrollbar.grid_remove()
-            self.channel_hint.configure(text="提示：在此区域注入错误")
+            self.channel_hint.configure(text="提示：点击码位可注入或取消错误")
 
         canvas.configure(
             scrollregion=(0, 0, content_width, canvas_height),
@@ -1178,31 +1239,35 @@ class HammingApp:
             center_x = (x1 + x2) // 2
             center_y = (y1 + y2) // 2
 
-            # 校验位使用青色底，数据位使用蓝色底。
-            fill_color = (
-                self.COLOR_PARITY_CELL
-                if index in parity_idx
-                else self.COLOR_DATA_CELL
-            )
+            # 总校验位 P0 用紫色，校验位用青色，数据位用蓝色。
+            if p0_idx is not None and index == p0_idx:
+                fill_color = self.COLOR_P0_CELL
+            elif index in parity_idx:
+                fill_color = self.COLOR_PARITY_CELL
+            else:
+                fill_color = self.COLOR_DATA_CELL
             is_highlighted = highlight_idx == index
+            is_error = index in error_idx
 
-            # 绘制方块；高亮格额外使用红色粗边框。
+            # 当前步骤高亮用红色粗边框；被注入错误的位用红色细边框。
+            if is_highlighted:
+                outline_color = self.COLOR_HIGHLIGHT
+                outline_width = self.HIGHLIGHT_BORDER_WIDTH
+            elif is_error:
+                outline_color = self.COLOR_ERROR_BORDER
+                outline_width = 2
+            else:
+                outline_color = fill_color
+                outline_width = 1
+
             canvas.create_rectangle(
                 x1,
                 y1,
                 x2,
                 y2,
                 fill=fill_color,
-                outline=(
-                    self.COLOR_HIGHLIGHT
-                    if is_highlighted
-                    else fill_color
-                ),
-                width=(
-                    self.HIGHLIGHT_BORDER_WIDTH
-                    if is_highlighted
-                    else 1
-                ),
+                outline=outline_color,
+                width=outline_width,
             )
 
             # 在方块中心绘制 0/1，统一使用白色粗体文字。
@@ -1225,7 +1290,7 @@ class HammingApp:
             )
 
             # 在方块下方标注角色：p 开头为校验位，d 开头为数据位。
-            role = self._role_for_index(index, parity_idx)
+            role = self._role_for_index(index, parity_idx, p0_idx)
             canvas.create_text(
                 center_x,
                 y2 + 6,
@@ -1285,16 +1350,93 @@ class HammingApp:
         target_left = max(0, min(target_left, max_left))
         self.channel_canvas.xview_moveto(target_left / content_width)
 
+    # ---------------- 演示步骤与播放器回调 ----------------
+
+    def _build_demo_steps(self, result: dict) -> list[dict]:
+        """依据译码结果生成分步演示数据（供 player.StepPlayer 使用）。"""
+        steps: list[dict] = [
+            {
+                "title": "接收码字",
+                "detail": f"接收端收到 {''.join(str(bit) for bit in self._received)}",
+                "highlight": None,
+            }
+        ]
+
+        # 逐组校验：每一步高亮该组的校验位，并说明组内 1 的个数与校正子。
+        for p in result["parity_positions"]:
+            group = result["groups"][p]
+            ones = sum(self._received[j - 1] for j in group)
+            steps.append(
+                {
+                    "title": f"校验组 S{p}",
+                    "detail": (
+                        f"检查位置 {'、'.join(str(j) for j in group)}："
+                        f"1 的个数 = {ones}（{'奇' if ones % 2 else '偶'}数），"
+                        f"S{p} = {result['syndrome'][p]}"
+                    ),
+                    "highlight": p - 1,
+                }
+            )
+
+        steps.append(
+            {
+                "title": "总校验 S0",
+                "detail": f"全体码位（含 P0）1 的个数奇偶性 → S0 = {result['s0']}",
+                "highlight": self._p0_idx,
+            }
+        )
+
+        error_idx = (
+            result["pos"] - 1
+            if result["status"] in ("single", "p0_error")
+            else None
+        )
+        steps.append(
+            {
+                "title": f"判定：{result['status']}",
+                "detail": result["note"],
+                "highlight": error_idx,
+            }
+        )
+
+        if result["status"] in ("single", "p0_error"):
+            steps.append(
+                {
+                    "title": "纠正",
+                    "detail": f"翻转第 {result['pos']} 位，数据还原为 {result['data']}",
+                    "highlight": error_idx,
+                    "apply_fix": True,
+                }
+            )
+        return steps
+
+    def _on_player_step(self, step: dict, index: int, total: int) -> None:
+        """播放器每推进一步时回调：必要时应用纠错结果，然后重绘并写日志。"""
+        if step.get("apply_fix") and self._decode_result is not None:
+            corrected = self._decode_result.get("codeword") or ""
+            if corrected:
+                self._received = [int(bit) for bit in corrected]
+                self._error_idx = set()
+
+        self._redraw(highlight_idx=step.get("highlight"))
+        self.append_log(f"[{index}/{total}] {step['title']}：{step['detail']}")
+
+    def _on_player_state(self, is_playing: bool) -> None:
+        """播放状态变化时同步按钮文字。"""
+        self.auto_button.configure(text="暂停播放" if is_playing else "自动播放")
+
+    # ---------------- 按钮事件 ----------------
+
     def on_encode(self) -> None:
-        """读取输入并按当前方案生成海明码，然后在信道区绘制。"""
-        self._stop_auto_play()
+        """读取输入，调用 encoder 生成含 P0 的完整码字并绘制。"""
+        self._player.stop()
         scheme = self.scheme_combobox.get()
         parameters = self._get_scheme_parameters()
         if parameters is None:
             self.append_log("无法识别当前编码方案，请重新选择。")
             return
 
-        total_bits, data_length = parameters
+        _, data_length = parameters
         raw = self.input_entry.get().strip().replace(" ", "")
 
         # 校验输入是否为空、是否只含 0/1，以及长度是否符合方案要求。
@@ -1315,75 +1457,111 @@ class HammingApp:
             self.input_entry.selection_range(0, "end")
             return
 
-        # 编码成功后更新运行状态，并清除之前的单步高亮。
-        data_bits = [int(character) for character in raw]
-        self._codeword, self._parity_idx = self._encode_hamming(
-            data_bits,
-            total_bits,
-        )
-        self._step_index = None
-        self.draw_codeword(self._codeword, self._parity_idx, None)
+        # 调用 B 的编码模块，界面不再自行实现算法。
+        try:
+            result = encode(raw)
+        except ValueError as exc:
+            self.append_log(f"编码失败：{exc}")
+            return
 
-        code_text = "".join(str(bit) for bit in self._codeword)
+        self._encoded = result
+        self._sent = [int(bit) for bit in result.full_codeword()]
+        self._received = list(self._sent)
+        self._parity_idx = {p - 1 for p in result.parity_positions}
+        self._p0_idx = len(self._sent) - 1
+        self._error_idx = set()
+        self._decode_result = None
+        self._player.reset()
+        self._redraw()
+
+        code_text = "".join(str(bit) for bit in self._sent)
         parity_text = "、".join(
-            self._role_for_index(index, self._parity_idx)
+            self._role_for_index(index, self._parity_idx, self._p0_idx)
             for index in sorted(self._parity_idx)
         )
-        self.append_log(f"{scheme} 编码完成：{raw} → {code_text}")
         self.append_log(
-            f"校验位：{parity_text}；可点击“单步执行”或“自动播放”。"
+            f"{scheme} 编码完成：{raw} → {code_text}（末位为总校验位 P0）"
         )
+        self.append_log(f"校验位：{parity_text}")
+        self.append_log("点击信道区的码位可注入错误，然后点击“校验纠错”。")
+
+    def on_check(self) -> None:
+        """调用 decoder 校验当前接收码字，输出判定并装载分步演示。"""
+        if not self._received:
+            self.append_log("请先输入数据并点击“编码”生成码字。")
+            self.input_entry.focus_set()
+            return
+
+        self._player.stop()
+        try:
+            result = decode([str(bit) for bit in self._received])
+        except (ValueError, TypeError) as exc:
+            self.append_log(f"校验失败：{exc}")
+            return
+
+        self._decode_result = result
+        syndrome_text = "，".join(
+            f"S{p}={result['syndrome'][p]}" for p in result["parity_positions"]
+        )
+        self.append_log(
+            f"校验开始：接收码字 {''.join(str(bit) for bit in self._received)}"
+        )
+        self.append_log(f"校正子：{syndrome_text}；总校验 S0={result['s0']}")
+        self.append_log(f"判定：{result['status']}；{result['note']}")
+        if result["data"]:
+            self.append_log(f"还原数据：{result['data']}")
+
+        self._player.load(self._build_demo_steps(result))
+        if result["status"] in ("single", "p0_error"):
+            self._redraw(highlight_idx=result["pos"] - 1)
+        self.append_log("已生成分步演示，可点击“单步执行”或“自动播放”。")
 
     def on_step(self) -> None:
-        """逐位高亮当前码字，便于观察每个码位的角色和取值。"""
-        if not self._codeword:
-            self._stop_auto_play()
+        """推进分步演示的下一步。"""
+        if not self._received:
             self.append_log("请先输入数据并点击“编码”生成码字。")
             self.input_entry.focus_set()
             return
+        if self._player.total == 0:
+            self.append_log("请先点击“校验纠错”生成分步演示。")
+            return
 
-        was_playing = self._auto_playing
-        self._stop_auto_play()
-        if was_playing:
-            self.append_log("自动播放已暂停。")
-
-        # 第一次从第 1 位开始，之后顺序推进并在末尾回到开头。
-        if self._step_index is None:
-            next_index = 0
-        else:
-            next_index = (self._step_index + 1) % len(self._codeword)
-        self._highlight_step(next_index, "单步")
+        self._player.stop()
+        if self._player.next_step() is None:
+            self.append_log("分步演示已结束，再次点击可从头开始。")
+            self._player.reset()
 
     def on_auto_play(self) -> None:
-        """开始或暂停自动逐位播放。"""
-        if self._auto_playing:
-            self._stop_auto_play()
-            self.append_log("自动播放已暂停。")
-            return
-
-        if not self._codeword:
+        """开始或暂停自动播放分步演示。"""
+        if not self._received:
             self.append_log("请先输入数据并点击“编码”生成码字。")
             self.input_entry.focus_set()
             return
+        if self._player.total == 0:
+            self.append_log("请先点击“校验纠错”生成分步演示。")
+            return
 
-        # 未高亮或已到最后一位时从头开始，否则从当前位继续。
-        self._auto_playing = True
-        self.auto_button.configure(text="暂停播放")
-        if self._step_index is None or self._step_index >= len(self._codeword) - 1:
-            self._step_index = -1
-
-        self.append_log("自动播放开始。")
-        self._auto_job = self.root.after(0, self._auto_step)
+        if self._player.is_playing:
+            self._player.stop()
+            self.append_log("自动播放已暂停。")
+        else:
+            self.append_log("自动播放开始。")
+            self._player.start()
 
     def on_reset(self) -> None:
         """停止播放、清空输入和码字，并恢复初始界面状态。"""
-        self._stop_auto_play()
-        self._codeword = []
+        self._player.stop()
+        self._player.load([])
+        self._encoded = None
+        self._sent = []
+        self._received = []
         self._parity_idx = set()
-        self._step_index = None
+        self._p0_idx = None
+        self._error_idx = set()
+        self._decode_result = None
+        self._last_codeword = None
         self.input_entry.delete(0, "end")
         self.scheme_combobox.current(0)
-        self._last_codeword = None
         self._draw_channel_placeholder()
 
         # 清空日志并写入重置提示。
