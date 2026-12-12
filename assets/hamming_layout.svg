@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+  <rect width="900" height="520" fill="#f8fafc"/>
+
+  <text x="450" y="42" text-anchor="middle" font-size="24" font-weight="bold" fill="#1f2a37">海明码 Hamming(7,4) 位置分组模型</text>
+  <text x="450" y="70" text-anchor="middle" font-size="14" fill="#667085">每个位置有唯一的二进制“门牌号”，门牌号第 k 位为 1 的位置归第 k 组校验位管辖</text>
+
+  <!-- 位置号 -->
+  <text x="60" y="150" font-size="14" font-weight="bold" fill="#475569">位置号</text>
+  <!-- 码位取值 -->
+  <text x="60" y="200" font-size="14" font-weight="bold" fill="#475569">码位取值</text>
+  <!-- 角色 -->
+  <text x="60" y="250" font-size="14" font-weight="bold" fill="#475569">角色标注</text>
+  <!-- 门牌号 -->
+  <text x="60" y="300" font-size="14" font-weight="bold" fill="#475569">门牌号</text>
+
+  <!-- 7个位置列 x起点 140, 宽90 -->
+  <g>
+    <!-- 位置1 -->
+    <text x="185" y="150" text-anchor="middle" font-size="20" font-weight="bold" fill="#1f2a37">1</text>
+    <rect x="155" y="170" width="60" height="44" rx="6" fill="#06b6d4"/>
+    <text x="185" y="200" text-anchor="middle" font-size="22" font-weight="bold" fill="#ffffff">0</text>
+    <text x="185" y="250" text-anchor="middle" font-size="15" font-weight="bold" fill="#0891b2">p1</text>
+    <text x="185" y="300" text-anchor="middle" font-size="16" fill="#64748b">001</text>
+
+    <!-- 位置2 -->
+    <text x="275" y="150" text-anchor="middle" font-size="20" font-weight="bold" fill="#1f2a37">2</text>
+    <rect x="245" y="170" width="60" height="44" rx="6" fill="#06b6d4"/>
+    <text x="275" y="200" text-anchor="middle" font-size="22" font-weight="bold" fill="#ffffff">1</text>
+    <text x="275" y="250" text-anchor="middle" font-size="15" font-weight="bold" fill="#0891b2">p2</text>
+    <text x="275" y="300" text-anchor="middle" font-size="16" fill="#64748b">010</text>
+
+    <!-- 位置3 -->
+    <text x="365" y="150" text-anchor="middle" font-size="20" font-weight="bold" fill="#1f2a37">3</text>
+    <rect x="335" y="170" width="60" height="44" rx="6" fill="#2563eb"/>
+    <text x="365" y="200" text-anchor="middle" font-size="22" font-weight="bold" fill="#ffffff">1</text>
+    <text x="365" y="250" text-anchor="middle" font-size="15" font-weight="bold" fill="#2563eb">d1</text>
+    <text x="365" y="300" text-anchor="middle" font-size="16" fill="#64748b">011</text>
+
+    <!-- 位置4 -->
+    <text x="455" y="150" text-anchor="middle" font-size="20" font-weight="bold" fill="#1f2a37">4</text>
+    <rect x="425" y="170" width="60" height="44" rx="6" fill="#06b6d4"/>
+    <text x="455" y="200" text-anchor="middle" font-size="22" font-weight="bold" fill="#ffffff">0</text>
+    <text x="455" y="250" text-anchor="middle" font-size="15" font-weight="bold" fill="#0891b2">p4</text>
+    <text x="455" y="300" text-anchor="middle" font-size="16" fill="#64748b">100</text>
+
+    <!-- 位置5 出错位 -->
+    <text x="545" y="150" text-anchor="middle" font-size="20" font-weight="bold" fill="#dc2626">5</text>
+    <rect x="515" y="170" width="60" height="44" rx="6" fill="#2563eb" stroke="#dc2626" stroke-width="4"/>
+    <text x="545" y="200" text-anchor="middle" font-size="22" font-weight="bold" fill="#ffffff">1</text>
+    <text x="545" y="250" text-anchor="middle" font-size="15" font-weight="bold" fill="#2563eb">d2</text>
+    <text x="545" y="300" text-anchor="middle" font-size="16" fill="#64748b">101</text>
+
+    <!-- 位置6 -->
+    <text x="635" y="150" text-anchor="middle" font-size="20" font-weight="bold" fill="#1f2a37">6</text>
+    <rect x="605" y="170" width="60" height="44" rx="6" fill="#2563eb"/>
+    <text x="635" y="200" text-anchor="middle" font-size="22" font-weight="bold" fill="#ffffff">1</text>
+    <text x="635" y="250" text-anchor="middle" font-size="15" font-weight="bold" fill="#2563eb">d3</text>
+    <text x="635" y="300" text-anchor="middle" font-size="16" fill="#64748b">110</text>
+
+    <!-- 位置7 -->
+    <text x="725" y="150" text-anchor="middle" font-size="20" font-weight="bold" fill="#1f2a37">7</text>
+    <rect x="695" y="170" width="60" height="44" rx="6" fill="#2563eb"/>
+    <text x="725" y="200" text-anchor="middle" font-size="22" font-weight="bold" fill="#ffffff">1</text>
+    <text x="725" y="250" text-anchor="middle" font-size="15" font-weight="bold" fill="#2563eb">d4</text>
+    <text x="725" y="300" text-anchor="middle" font-size="16" fill="#64748b">111</text>
+
+    <!-- P0 -->
+    <text x="830" y="150" text-anchor="middle" font-size="20" font-weight="bold" fill="#7c3aed">P0</text>
+    <rect x="800" y="170" width="60" height="44" rx="6" fill="#7c3aed"/>
+    <text x="830" y="200" text-anchor="middle" font-size="22" font-weight="bold" fill="#ffffff">0</text>
+    <text x="830" y="250" text-anchor="middle" font-size="15" font-weight="bold" fill="#7c3aed">总校验</text>
+    <text x="830" y="300" text-anchor="middle" font-size="14" fill="#64748b">SECDED</text>
+  </g>
+
+  <!-- 分组说明 -->
+  <rect x="60" y="330" width="780" height="160" rx="10" fill="#ffffff" stroke="#d8e0ea" stroke-width="1.5"/>
+  <text x="85" y="362" font-size="16" font-weight="bold" fill="#1f2a37">分组规则与纠错原理</text>
+
+  <text x="85" y="395" font-size="14" fill="#344054">• p1 组（门牌号末位为 1）：位置 1、3、5、7</text>
+  <text x="85" y="421" font-size="14" fill="#344054">• p2 组（门牌号中间位为 1）：位置 2、3、6、7</text>
+  <text x="85" y="447" font-size="14" fill="#344054">• p4 组（门牌号首位为 1）：位置 4、5、6、7</text>
+
+  <text x="490" y="395" font-size="14" fill="#344054">第 5 位翻转 → p1 组、p4 组报警</text>
+  <text x="490" y="421" font-size="14" fill="#344054">校正子 S4S2S1 = 101 = 5</text>
+  <text x="490" y="447" font-size="14" font-weight="bold" fill="#dc2626">报警组合 = 出错位置的门牌号</text>
+  <text x="490" y="473" font-size="13" fill="#667085">P0 用于区分 1 位错误与 2 位错误</text>
+</svg>
