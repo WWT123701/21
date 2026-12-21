@@ -71,7 +71,11 @@ def run_console_demo() -> None:
 
 
 if __name__ == "__main__":
-    if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "code", "app.py")):
+    # 打包成 exe 后（PyInstaller 会设置 sys.frozen），模块已内嵌在可执行文件中，
+    # 不存在 code/app.py 这条源码路径，必须直接启动图形界面，否则会误入控制台模式。
+    if getattr(sys, "frozen", False):
+        run_gui()
+    elif os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "code", "app.py")):
         run_gui()
     else:
         run_console_demo()

@@ -83,10 +83,15 @@ def _layout(total: int, has_overall: bool) -> tuple[int, int, int]:
 
 
 def _role(position: int, data_positions: list[int]) -> str:
-    """把位置号翻译成界面上的标注：P1/P2/P3… 或 D1/D2/D3…"""
+    """
+    把位置号翻译成界面上的标注。
+
+    命名与 app.py、encoder.py 统一采用“位置号命名”：
+    校验位按所在位置号标为 p1、p2、p4、p8…；数据位按顺序标为 d1、d2、d3…。
+    """
     if is_power_of_two(position):
-        return f"P{position.bit_length()}"          # 1→P1，2→P2，4→P3，8→P4
-    return f"D{data_positions.index(position) + 1}"
+        return f"p{position}"                    # 位置 1→p1，2→p2，4→p4，8→p8
+    return f"d{data_positions.index(position) + 1}"
 
 
 # ---------------- 核心译码函数 ----------------
@@ -113,7 +118,7 @@ def decode(codeword, has_overall: bool = True) -> dict:
         n / r / k   海明码长、校验位数、数据位数
         parity_positions / data_positions / groups   布局信息，供界面高亮复用
         codeword    纠正后的完整码字字符串
-        error_role  出错位的标注（如 "P3"、"D2"），无错为 None
+        error_role  出错位的标注（如 "p4"、"d2"），无错为 None
 
     异常:
         ValueError  码字为空、含非 0/1 字符、长度不是合法海明码长度。
@@ -209,7 +214,7 @@ def decode(codeword, has_overall: bool = True) -> dict:
         "parity_positions": parity_positions,
         "data_positions": data_positions,
         "groups": groups,
-        "codeword": "".join(code[1:]) + (overall or ""),
+        "codeword": "" if status == "double" else "".join(code[1:]) + (overall or ""),
         "error_role": error_role,
     }
 
@@ -235,7 +240,7 @@ def _show(title: str, result: dict) -> None:
           + (f"（{result['error_role']}）" if result["error_role"] else ""))
     print(f"  说明：{result['note']}")
     print(f"  还原数据：{result['data'] if result['data'] else '（不可用，需重传）'}")
-    print(f"  纠正后码字：{result['codeword']}")
+    print(f"  纠正后码字：{result['codeword'] if result['codeword'] else '（双错不可信，未输出）'}")
     print()
 
 
